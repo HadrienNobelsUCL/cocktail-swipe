@@ -87,11 +87,11 @@ h3{margin:16px 0 4px;color:#ff9db0}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where,
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where,
          arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
-const db = getFirestore(initializeApp(firebaseConfig));
+const db = initializeFirestore(initializeApp(firebaseConfig), { experimentalAutoDetectLongPolling: true });
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const uid = name => name.trim().toLowerCase().replace(/[\/\s]+/g, '-').slice(0, 30);
