@@ -346,21 +346,36 @@ function openRecipe(id){
     <h3>Préparation</h3><p>${esc(c.instructions || '')}</p>
     ${c.instructions_lang === 'en' ? '<p class="small">(Préparation non traduite)</p>' : ''}
     <h3>🥂 Je l'ai bu</h3><div id="my-drinks"></div>
-    <div class="dform"><input type="date" id="d-date"><input id="d-with" placeholder="Avec qui ? (ex. Marie, Tom)">
+    <div class="small">Avec qui ?</div><div id="d-chips" class="chips"></div><div class="dform"><input type="date" id="d-date">
     <button class="chip on" id="d-add" data-id="${esc(c.id)}">Ajouter</button></div></div></div>`;
   $('d-date').value = new Date().toLocaleDateString('sv');
-  drinksList(c.id);
+  drinksList(c.id); dSel = new Set(); dChips();
   $('recipe').classList.remove('hidden');
 }
+let dSel = new Set(), USERS = [];
+async function dChips(){
+  if (!USERS.length){
+    try { const s = await getDocs(collection(db, 'users')); USERS = s.docs.filter(d => d.id !== uid(user)).map(d => ({ id: d.id, name: d.data().name || d.id })); } catch (e) {}
+  }
+  const el = $('d-chips'); if (!el) return;
+  el.innerHTML = USERS.length ? USERS.map(u => `<button class="chip${dSel.has(u.id) ? ' on' : ''}" data-u="${esc(u.id)}">${esc(u.name)}</button>`).join('') : '<span class="small">Aucun autre utilisateur.</span>';
+}
+const withTxt = x => { const w = Array.isArray(x.with) ? x.with : (x.with ? [x.with] : []); return w.length ? ' — avec ' + w.map(esc).join(', ') : ' — seul(e)'; };
 const fmtDate = d => d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 function drinksList(id){
   const l = drinks.filter(x => x.id === id).sort((a, b) => b.date.localeCompare(a.date));
-  $('my-drinks').innerHTML = l.length ? l.map(x => `<div class="drow"><span>${esc(fmtDate(x.date))}${x.with ? ' — avec ' + esc(x.with) : ' — seul(e)'}</span><button data-del="${esc(x.k)}">✕</button></div>`).join('') : '<p class="small">Pas encore enregistré.</p>';
+  $('my-drinks').innerHTML = l.length ? l.map(x => `<div class="drow"><span>${esc(fmtDate(x.date))}${withTxt(x)}</span><button data-del="${esc(x.k)}">✕</button></div>`).join('') : '<p class="small">Pas encore enregistré.</p>';
 }
 async function addDrink(id){
-  const e = { id, date: $('d-date').value || new Date().toLocaleDateString('sv'), with: $('d-with').value.trim().slice(0, 100), k: Date.now().toString(36) };
-  try { await updateDoc(myRef(), { drinks: arrayUnion(e) }); drinks.push(e); $('d-with').value = ''; drinksList(id); }
-  catch (err) { alert('Impossible d\'enregistrer : ' + err.message); }
+  const date = $('d-date').value || new Date().toLocaleDateString('sv'), k = Date.now().toString(36);
+  const group = USERS.filter(u => dSel.has(u.id));
+  const mine = { id, date, with: group.map(u => u.name), k };
+  try {
+    await updateDoc(myRef(), { drinks: arrayUnion(mine) });
+    await Promise.allSettled(group.map(u => updateDoc(doc(db, 'users', u.id), { drinks: arrayUnion({ id, date, k, by: user,
+      with: [user, ...group.filter(o => o.id !== u.id).map(o => o.name)] }) })));
+    drinks.push(mine); dSel = new Set(); dChips(); drinksList(id);
+  } catch (err) { alert('Impossible d\'enregistrer : ' + err.message); }
 }
 async function delDrink(k){
   const e = drinks.find(x => x.k === k); if (!e) return;
@@ -369,7 +384,7 @@ async function delDrink(k){
 }
 function journalView(){
   const l = [...drinks].filter(x => BY_ID[x.id]).sort((a, b) => b.date.localeCompare(a.date));
-  $('journal').innerHTML = l.length ? l.map(x => `<div class="row" data-id="${esc(x.id)}"><img src="${esc(BY_ID[x.id].image)}"><div class="grow"><b>${esc(BY_ID[x.id].name)}</b><div class="small">${esc(fmtDate(x.date))}${x.with ? ' — avec ' + esc(x.with) : ' — seul(e)'}</div></div><button data-del="${esc(x.k)}">✕</button></div>`).join('')
+  $('journal').innerHTML = l.length ? l.map(x => `<div class="row" data-id="${esc(x.id)}"><img src="${esc(BY_ID[x.id].image)}"><div class="grow"><b>${esc(BY_ID[x.id].name)}</b><div class="small">${esc(fmtDate(x.date))}${withTxt(x)}${x.by ? ' (ajouté par ' + esc(x.by) + ')' : ''}</div></div><button data-del="${esc(x.k)}">✕</button></div>`).join('')
     : '<p class="small">Rien pour l\'instant. Ouvre une recette et note quand tu l\'as bu.</p>';
 }
 $('journal').onclick = e => {
@@ -377,6 +392,7 @@ $('journal').onclick = e => {
   const r = e.target.closest('.grow'); if (r) openRecipe(r.parentElement.dataset.id);
 };
 $('recipe').onclick = e => {
+  if (e.target.dataset.u){ const u = e.target.dataset.u; dSel.has(u) ? dSel.delete(u) : dSel.add(u); dChips(); return; }
   if (e.target.id === 'd-add'){ addDrink(e.target.dataset.id); return; }
   if (e.target.dataset.del){ delDrink(e.target.dataset.del); return; }
   if (e.target.id === 'recipe' || e.target.closest('.x')) $('recipe').classList.add('hidden');
