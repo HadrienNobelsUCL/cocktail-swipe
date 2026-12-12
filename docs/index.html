@@ -297,7 +297,14 @@ function rowHTML(c, actions){
   return `<div class="row${drunkSet().has(c.id) ? ' drunk' : ''}" data-id="${c.id}"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
 }
 const drunkSet = () => new Set(drinks.map(x => x.id));
-let hideDrunk = localStorage.getItem(
+let hideDrunk = localStorage.getItem('cs_hide') === '1';
+document.querySelectorAll('.hd').forEach(cb => { cb.checked = hideDrunk; cb.onchange = () => {
+  hideDrunk = cb.checked; localStorage.setItem('cs_hide', hideDrunk ? '1' : '0');
+  document.querySelectorAll('.hd').forEach(o => o.checked = hideDrunk);
+  if (!$('mine').classList.contains('hidden')) mineView(mineMode); else renderFriends();
+}; });
+function groupByBase(list, actionsFn){
+  if (hideDrunk){ const d = drunkSet(); list = list.filter(c => !d.has(c.id)); }
   const g = {}; list.forEach(c => (g[c.base_alcohol] = g[c.base_alcohol] || []).push(c));
   return Object.keys(g).sort().map(k => `<h3>${esc(k)} (${g[k].length})</h3>` +
     g[k].sort((a,b)=>a.name.localeCompare(b.name)).map(c => rowHTML(c, actionsFn && actionsFn(c))).join('')).join('');
