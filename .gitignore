@@ -1,0 +1,5 @@
+/images/
+votes.json
+cocktails.csv
+cocktails_before_*.json
+__pycache__/

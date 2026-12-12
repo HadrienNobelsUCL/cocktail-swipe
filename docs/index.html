@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Cocktail Swipe</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#120d1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cocktails">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#1b1426;color:#fff;min-height:100vh;overflow-x:hidden}
+header{display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#120d1a}
+nav{display:flex;gap:6px;padding:8px 16px;background:#120d1a}
+nav button,.chip{background:#2d2340;color:#fff;border:0;border-radius:20px;padding:8px 14px;cursor:pointer}
+nav button.on,.chip.on{background:#ff4d6d}
+main{max-width:480px;margin:0 auto;padding:16px}
+.hidden{display:none}
+input,select{padding:10px;border-radius:8px;border:0;font-size:16px}
+#stack{position:relative;height:68vh;max-height:560px}
+.card{position:absolute;inset:0;background:#2d2340;border-radius:20px;overflow:hidden;box-shadow:0 8px 24px #0008;touch-action:none;user-select:none;display:flex;flex-direction:column}
+.card img{width:100%;height:55%;object-fit:cover;pointer-events:none}
+.card .info{padding:12px 16px;overflow:auto}
+.card h2{margin:0 0 6px}
+.card ul{margin:0;padding-left:18px}
+.badge{position:absolute;top:20px;padding:6px 14px;border:4px solid;border-radius:8px;font-size:28px;font-weight:bold;opacity:0}
+.badge.l{left:20px;color:#4ade80;transform:rotate(-12deg)}
+.badge.d{right:20px;color:#ff4d6d;transform:rotate(12deg)}
+.btns{display:flex;justify-content:center;gap:40px;margin-top:16px}
+.btns button{width:70px;height:70px;border-radius:50%;border:0;font-size:32px;cursor:pointer}
+.small{opacity:.7;font-size:13px}
+.row{display:flex;gap:12px;align-items:center;background:#2d2340;border-radius:12px;padding:8px;margin:8px 0}
+.row img{width:64px;height:64px;object-fit:cover;border-radius:8px}
+.row .grow{flex:1}
+.row button{background:#3d3156;color:#fff;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+h3{margin:16px 0 4px;color:#ff9db0}
+#match{position:fixed;inset:0;background:linear-gradient(160deg,#ff4d6dee,#7b2ff7ee);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:10;cursor:pointer;animation:pop .3s}
+#match h1{font-size:52px;margin:0 0 12px;font-style:italic}
+#match img{width:220px;height:220px;object-fit:cover;border-radius:50%;border:6px solid #fff;margin:16px 0}
+@keyframes pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+</style></head><body>
+<header><b>🍸 Cocktail Swipe</b><span id="who" class="small"></span></header>
+
+<div id="match" class="hidden"></div>
+
+<main id="login">
+  <h2>Who are you?</h2>
+  <p class="small">Type your first name (same name = same account, no password).</p>
+  <input id="name" placeholder="Your name"> <button class="chip on" id="go">Go</button>
+  <div id="known" class="chips"></div>
+  <p id="err" class="small"></p>
+</main>
+
+<div id="app" class="hidden">
+<nav>
+  <button id="t-swipe" class="on">Swipe</button>
+  <button id="t-mine">My list</button>
+  <button id="t-friends">Friends</button>
+  <button id="logout" style="margin-left:auto">Logout</button>
+</nav>
+
+<main id="swipe">
+  <div id="stack"></div>
+  <div class="btns">
+    <button style="background:#ff4d6d" id="b-no">✕</button>
+    <button style="background:#4ade80" id="b-yes">♥</button>
+  </div>
+  <p class="small" style="text-align:center" id="remaining"></p>
+</main>
+
+<main id="mine" class="hidden">
+  <div class="chips">
+    <button class="chip on" id="m-likes">Liked</button>
+    <button class="chip" id="m-dislikes">Disliked</button>
+  </div>
+  <div id="mine-list"></div>
+</main>
+
+<main id="friends" class="hidden">
+  <select id="friend"></select>
+  <div id="common"></div>
+</main>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where,
+         arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const db = getFirestore(initializeApp(firebaseConfig));
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const uid = name => name.trim().toLowerCase().replace(/[\/\s]+/g, '-').slice(0, 30);
+
+let COCKTAILS = [], BY_ID = {};
+let user = localStorage.getItem('cs_user');       // display name
+let likes = new Set(), dislikes = new Set();
+let queue = [], mineMode = 'likes';
+
+async function init(){
+  COCKTAILS = await (await fetch('data/cocktails.json')).json();
+  COCKTAILS.forEach(c => BY_ID[c.id] = c);
+  try {
+    const snap = await getDocs(collection(db, 'users'));
+    $('known').innerHTML = snap.docs.map(d => `<button class="chip" data-u="${esc(d.data().name || d.id)}">${esc(d.data().name || d.id)}</button>`).join('');
+  } catch (e) { $('err').textContent = 'Cannot reach the database: ' + e.message; }
+  if (user) start();
+}
+$('known').onclick = e => { const u = e.target.dataset.u; if (u){ $('name').value = u; login(); } };
+$('go').onclick = login;
+$('name').onkeydown = e => { if (e.key === 'Enter') login(); };
+
+async function login(){
+  const n = $('name').value.trim(); if (!n) return;
+  try {
+    const ref = doc(db, 'users', uid(n));
+    const s = await getDoc(ref);
+    if (!s.exists()) await setDoc(ref, { name: n, likes: [], dislikes: [] });
+    user = s.exists() ? (s.data().name || n) : n;
+    localStorage.setItem('cs_user', user); start();
+  } catch (e) { $('err').textContent = 'Error: ' + e.message; }
+}
+$('logout').onclick = () => { localStorage.removeItem('cs_user'); location.reload(); };
+
+const myRef = () => doc(db, 'users', uid(user));
+async function loadMe(){
+  const s = await getDoc(myRef());
+  const d = s.exists() ? s.data() : { likes: [], dislikes: [] };
+  likes = new Set(d.likes || []); dislikes = new Set(d.dislikes || []);
+}
+async function start(){
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').textContent = user;
+  tab('swipe');
+}
+async function tab(t){
+  for (const x of ['swipe','mine','friends']){ $(x).classList.toggle('hidden', x!==t); $('t-'+x).classList.toggle('on', x===t); }
+  await loadMe();
+  if (t==='swipe'){ queue = []; fill(); }
+  if (t==='mine') mineView(mineMode);
+  if (t==='friends') loadFriends();
+}
+$('t-swipe').onclick = () => tab('swipe');
+$('t-mine').onclick = () => tab('mine');
+$('t-friends').onclick = () => tab('friends');
+
+// ---------- votes & match ----------
+async function vote(id, v){
+  const upd = v === 'like' ? { likes: arrayUnion(id), dislikes: arrayRemove(id) }
+            : v === 'dislike' ? { dislikes: arrayUnion(id), likes: arrayRemove(id) }
+            : { likes: arrayRemove(id), dislikes: arrayRemove(id) };
+  likes.delete(id); dislikes.delete(id);
+  if (v === 'like') likes.add(id); if (v === 'dislike') dislikes.add(id);
+  await updateDoc(myRef(), upd);
+  if (v !== 'like') return [];
+  const snap = await getDocs(query(collection(db, 'users'), where('likes', 'array-contains', id)));
+  return snap.docs.filter(d => d.id !== uid(user)).map(d => d.data().name || d.id).sort();
+}
+function showMatch(c, friends){
+  const names = friends.length === 1 ? friends[0] : friends.slice(0,-1).join(', ') + ' and ' + friends[friends.length-1];
+  $('match').innerHTML = `<h1>It's a match!</h1><div style="font-size:20px">You and <b>${esc(names)}</b> both like</div>
+    <img src="${esc(c.image)}"><h2 style="margin:0">${esc(c.name)}</h2><p class="small">Tap to continue</p>`;
+  $('match').classList.remove('hidden');
+}
+$('match').onclick = closeMatch;
+function closeMatch(){ $('match').classList.add('hidden'); }
+async function voteAndMatch(c, v){
+  try { const m = await vote(c.id, v); if (m.length) showMatch(c, m); }
+  catch (e) { alert('Could not save: ' + e.message); }
+}
+
+// ---------- swipe ----------
+function fill(){
+  const unseen = COCKTAILS.filter(c => !likes.has(c.id) && !dislikes.has(c.id) && !queue.some(q => q.id === c.id));
+  while (queue.length < 3 && unseen.length){
+    queue.push(unseen.splice(Math.floor(Math.random() * unseen.length), 1)[0]);
+  }
+  $('remaining').textContent = (unseen.length + queue.length) + ' cocktails left to judge';
+  render();
+}
+function cardHTML(c){
+  const ing = c.ingredients.map(i => `<li>${esc(i.measure ? i.measure + ' ' : '')}${esc(i.ingredient)}</li>`).join('');
+  return `<img src="${esc(c.image)}" draggable="false"><div class="info"><h2>${esc(c.name)}</h2>
+  <div class="small">${esc(c.base_alcohol)}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}</div><ul>${ing}</ul></div>
+  <div class="badge l">LIKE</div><div class="badge d">NOPE</div>`;
+}
+function render(){
+  const st = $('stack'); st.innerHTML = '';
+  if (!queue.length){ st.innerHTML = '<p style="text-align:center;margin-top:80px">🎉 You have judged every cocktail! Change your mind in "My list".</p>'; return; }
+  const c = queue[0], el = document.createElement('div');
+  el.className = 'card'; el.innerHTML = cardHTML(c); st.appendChild(el);
+  let sx = null, dx = 0;
+  el.onpointerdown = e => { sx = e.clientX; el.setPointerCapture(e.pointerId); el.style.transition = 'none'; };
+  el.onpointermove = e => {
+    if (sx === null) return; dx = e.clientX - sx;
+    el.style.transform = `translateX(${dx}px) rotate(${dx/20}deg)`;
+    el.querySelector('.badge.l').style.opacity = Math.max(0, dx/100);
+    el.querySelector('.badge.d').style.opacity = Math.max(0, -dx/100);
+  };
+  el.onpointerup = () => {
+    if (sx === null) return; sx = null;
+    if (Math.abs(dx) > 100) decide(dx > 0 ? 'like' : 'dislike', el);
+    else { el.style.transition = 'transform .2s'; el.style.transform = ''; el.querySelectorAll('.badge').forEach(b => b.style.opacity = 0); }
+    dx = 0;
+  };
+}
+function swipeBtn(v){ const el = document.querySelector('.card'); if (el) decide(v, el); }
+$('b-yes').onclick = () => swipeBtn('like');
+$('b-no').onclick = () => swipeBtn('dislike');
+function decide(v, el){
+  const c = queue.shift();
+  el.style.transition = 'transform .25s, opacity .25s';
+  el.style.transform = `translateX(${v==='like'?600:-600}px) rotate(${v==='like'?30:-30}deg)`; el.style.opacity = 0;
+  voteAndMatch(c, v);
+  setTimeout(fill, 220);
+}
+document.addEventListener('keydown', e => {
+  if (!$('match').classList.contains('hidden')){ closeMatch(); return; }
+  if (!$('swipe').classList.contains('hidden')){ if (e.key==='ArrowRight') swipeBtn('like'); if (e.key==='ArrowLeft') swipeBtn('dislike'); }
+});
+
+// ---------- lists ----------
+function rowHTML(c, actions){
+  return `<div class="row"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
+}
+function groupByBase(list, actionsFn){
+  const g = {}; list.forEach(c => (g[c.base_alcohol] = g[c.base_alcohol] || []).push(c));
+  return Object.keys(g).sort().map(k => `<h3>${esc(k)} (${g[k].length})</h3>` +
+    g[k].sort((a,b)=>a.name.localeCompare(b.name)).map(c => rowHTML(c, actionsFn && actionsFn(c))).join('')).join('');
+}
+function mineView(m){
+  mineMode = m; $('m-likes').classList.toggle('on', m==='likes'); $('m-dislikes').classList.toggle('on', m==='dislikes');
+  const list = [...(m==='likes' ? likes : dislikes)].map(i => BY_ID[i]).filter(Boolean);
+  if (!list.length){ $('mine-list').innerHTML = '<p class="small">Nothing here yet.</p>'; return; }
+  const other = m==='likes' ? 'dislike' : 'like', label = m==='likes' ? '✕ Dislike' : '♥ Like';
+  $('mine-list').innerHTML = groupByBase(list, c =>
+    `<button data-id="${c.id}" data-v="${other}">${label}</button><button data-id="${c.id}" data-v="none" title="Put back in the swipe pool">↺</button>`);
+}
+$('m-likes').onclick = () => mineView('likes');
+$('m-dislikes').onclick = () => mineView('dislikes');
+$('mine-list').onclick = async e => {
+  const id = e.target.dataset.id; if (!id) return;
+  await voteAndMatch(BY_ID[id], e.target.dataset.v);
+  mineView(mineMode);
+};
+
+// ---------- friends ----------
+async function loadFriends(){
+  const snap = await getDocs(collection(db, 'users'));
+  const friends = snap.docs.filter(d => d.id !== uid(user));
+  $('friend').innerHTML = friends.map(d => `<option value="${esc(d.id)}">${esc(d.data().name || d.id)}</option>`).join('');
+  if (!friends.length){ $('common').innerHTML = '<p class="small">No friends have joined yet.</p>'; return; }
+  loadCommon();
+}
+async function loadCommon(){
+  const f = $('friend').value; if (!f) return;
+  const s = await getDoc(doc(db, 'users', f));
+  const theirs = new Set((s.data() || {}).likes || []);
+  const list = [...likes].filter(i => theirs.has(i)).map(i => BY_ID[i]).filter(Boolean);
+  $('common').innerHTML = `<p>${list.length} cocktails liked by both you and ${esc($('friend').selectedOptions[0].text)}</p>` + groupByBase(list);
+}
+$('friend').onchange = loadCommon;
+init();
+</script></body></html>
