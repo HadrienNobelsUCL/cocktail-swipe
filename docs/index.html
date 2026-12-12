@@ -53,6 +53,7 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 #recipe li b{min-width:90px;color:#ff9db0}
 #recipe .x{position:absolute;top:10px;right:10px;background:#0009;color:#fff;border:0;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer}
 .row .grow{cursor:pointer}
+.row.drunk{background:#22c55e66;box-shadow:inset 4px 0 #4ade80}.hide-drunk{display:block;margin:8px 0;font-size:14px}.hide-drunk input{width:auto;margin-right:6px}
 .dform{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.dform input{flex:1;min-width:120px}
 .drow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:14px}
 </style></head><body>
@@ -92,6 +93,7 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
     <button class="chip on" id="m-likes">Aimés</button>
     <button class="chip" id="m-dislikes">Refusés</button>
   </div>
+  <label class="hide-drunk"><input type="checkbox" class="hd"> Masquer les cocktails déjà bus</label>
   <div id="mine-list"></div>
 </main>
 
@@ -99,6 +101,7 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 
 <main id="friends" class="hidden">
   <div id="friend-chips" class="chips"></div>
+  <label class="hide-drunk"><input type="checkbox" class="hd"> Masquer les cocktails déjà bus</label>
   <div id="common"></div>
 </main>
 </div>
@@ -291,9 +294,10 @@ document.addEventListener('keydown', e => {
 
 // ---------- lists ----------
 function rowHTML(c, actions){
-  return `<div class="row" data-id="${c.id}"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
+  return `<div class="row${drunkSet().has(c.id) ? ' drunk' : ''}" data-id="${c.id}"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
 }
-function groupByBase(list, actionsFn){
+const drunkSet = () => new Set(drinks.map(x => x.id));
+let hideDrunk = localStorage.getItem(
   const g = {}; list.forEach(c => (g[c.base_alcohol] = g[c.base_alcohol] || []).push(c));
   return Object.keys(g).sort().map(k => `<h3>${esc(k)} (${g[k].length})</h3>` +
     g[k].sort((a,b)=>a.name.localeCompare(b.name)).map(c => rowHTML(c, actionsFn && actionsFn(c))).join('')).join('');
