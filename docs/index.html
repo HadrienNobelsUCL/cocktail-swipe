@@ -180,8 +180,10 @@ async function vote(id, v){
   const snap = await getDocs(query(collection(db, 'users'), where('likes', 'array-contains', id)));
   const others = snap.docs.filter(d => d.id !== uid(user));
   // tell the others (they see it live, or when they next open the app)
-  await Promise.allSettled(others.map(d => updateDoc(d.ref, { notifs: arrayUnion(id + '|' + user) })));
-  return others.map(d => d.data().name || d.id).sort();
+  const names = others.map(d => d.data().name || d.id).sort();
+  const group = [user, ...names].join('\u001f');
+  await Promise.allSettled(others.map(d => updateDoc(d.ref, { notifs: arrayUnion(id + '|' + user + '|' + group) })));
+  return names;
 }
 const matchQueue = []; let matchOpen = false;
 const queuedKeys = new Set();
@@ -195,7 +197,7 @@ function nextMatch(){
   matchOpen = true;
   const f = m.friends;
   const names = f.length === 1 ? f[0] : f.slice(0,-1).join(', ') + ' et ' + f[f.length-1];
-  $('match').innerHTML = `<h1>C'est un match !</h1><div style="font-size:20px">Toi et <b>${esc(names)}</b> aimez tous les deux</div>
+  $('match').innerHTML = `<h1>C'est un match !</h1><div style="font-size:20px">Toi et <b>${esc(names)}</b> aimez ${['','','tous les deux','tous les trois','tous les quatre'][f.length + 1] || 'tous'}</div>
     <img src="${esc(m.c.image)}"><h2 style="margin:0">${esc(m.c.name)}</h2><p class="small">Touche pour continuer${matchQueue.length ? ' (' + matchQueue.length + ' autre(s) match)' : ''}</p>`;
   $('match').classList.remove('hidden');
   current = m;
@@ -214,11 +216,14 @@ function watchMatches(){
   onSnapshot(myRef(), snap => {
     const n = ((snap.data() || {}).notifs || []).filter(k => !queuedKeys.has(k));
     const byId = {};
-    n.forEach(k => { const i = k.indexOf('|'); (byId[k.slice(0, i)] = byId[k.slice(0, i)] || []).push({ k, name: k.slice(i + 1) }); });
+    n.forEach(k => { const p = k.split('|'); const id = p[0];
+      const names = p.length >= 3 ? p[2].split('\u001f') : [p.slice(1).join('|')];
+      (byId[id] = byId[id] || []).push({ k, names }); });
     Object.entries(byId).forEach(([id, arr]) => {
       if (!BY_ID[id]) return;
       arr.forEach(x => queuedKeys.add(x.k));
-      showMatch(BY_ID[id], arr.map(x => x.name).sort(), arr.map(x => x.k));
+      const all = [...new Set(arr.flatMap(x => x.names))].filter(n => n !== user).sort();
+      showMatch(BY_ID[id], all, arr.map(x => x.k));
     });
   });
 }
