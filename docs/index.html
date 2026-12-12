@@ -53,6 +53,8 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 #recipe li b{min-width:90px;color:#ff9db0}
 #recipe .x{position:absolute;top:10px;right:10px;background:#0009;color:#fff;border:0;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer}
 .row .grow{cursor:pointer}
+.dform{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.dform input{flex:1;min-width:120px}
+.drow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0;font-size:14px}
 </style></head><body>
 <header><b style="font-size:1.1em">🍸 Drinkz</b><span id="who" class="small"></span></header>
 
@@ -72,6 +74,7 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
   <button id="t-swipe" class="on">Swiper</button>
   <button id="t-mine">Ma liste</button>
   <button id="t-friends">Amis</button>
+  <button id="t-journal">Journal</button>
   <button id="logout" style="margin-left:auto">Déconnexion</button>
 </nav>
 
@@ -91,6 +94,8 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
   </div>
   <div id="mine-list"></div>
 </main>
+
+<main id="journal" class="hidden"></main>
 
 <main id="friends" class="hidden">
   <div id="friend-chips" class="chips"></div>
@@ -112,7 +117,7 @@ const uid = name => name.trim().toLowerCase().replace(/[\/\s]+/g, '-').slice(0, 
 let COCKTAILS = [], BY_ID = {};
 let user = localStorage.getItem('cs_user');       // display name
 let likes = new Set(), dislikes = new Set();
-let queue = [], mineMode = 'likes';
+let queue = [], mineMode = 'likes', drinks = [];
 
 async function init(){
   COCKTAILS = await (await fetch('data/cocktails.json')).json();
@@ -143,7 +148,7 @@ const myRef = () => doc(db, 'users', uid(user));
 async function loadMe(){
   const s = await getDoc(myRef());
   const d = s.exists() ? s.data() : { likes: [], dislikes: [] };
-  likes = new Set(d.likes || []); dislikes = new Set(d.dislikes || []);
+  likes = new Set(d.likes || []); dislikes = new Set(d.dislikes || []); drinks = d.drinks || [];
 }
 async function start(){
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').textContent = user;
@@ -151,15 +156,17 @@ async function start(){
   tab('swipe');
 }
 async function tab(t){
-  for (const x of ['swipe','mine','friends']){ $(x).classList.toggle('hidden', x!==t); $('t-'+x).classList.toggle('on', x===t); }
+  for (const x of ['swipe','mine','friends','journal']){ $(x).classList.toggle('hidden', x!==t); $('t-'+x).classList.toggle('on', x===t); }
   await loadMe();
   if (t==='swipe'){ queue = []; fill(); }
   if (t==='mine') mineView(mineMode);
   if (t==='friends') loadFriends();
+  if (t==='journal') journalView();
 }
 $('t-swipe').onclick = () => tab('swipe');
 $('t-mine').onclick = () => tab('mine');
 $('t-friends').onclick = () => tab('friends');
+$('t-journal').onclick = () => tab('journal');
 
 // ---------- votes & match ----------
 async function vote(id, v){
@@ -337,9 +344,42 @@ function openRecipe(id){
     <div class="small">${esc(c.base_alcohol)}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}${c.glass ? ' · ' + esc(c.glass) : ''}</div>
     <h3>Ingrédients</h3><ul>${ing}</ul>
     <h3>Préparation</h3><p>${esc(c.instructions || '')}</p>
-    ${c.instructions_lang === 'en' ? '<p class="small">(Préparation non traduite)</p>' : ''}</div></div>`;
+    ${c.instructions_lang === 'en' ? '<p class="small">(Préparation non traduite)</p>' : ''}
+    <h3>🥂 Je l'ai bu</h3><div id="my-drinks"></div>
+    <div class="dform"><input type="date" id="d-date"><input id="d-with" placeholder="Avec qui ? (ex. Marie, Tom)">
+    <button class="chip on" id="d-add" data-id="${esc(c.id)}">Ajouter</button></div></div></div>`;
+  $('d-date').value = new Date().toLocaleDateString('sv');
+  drinksList(c.id);
   $('recipe').classList.remove('hidden');
 }
-$('recipe').onclick = e => { if (e.target.id === 'recipe' || e.target.closest('.x')) $('recipe').classList.add('hidden'); };
+const fmtDate = d => d ? new Date(d + 'T12:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+function drinksList(id){
+  const l = drinks.filter(x => x.id === id).sort((a, b) => b.date.localeCompare(a.date));
+  $('my-drinks').innerHTML = l.length ? l.map(x => `<div class="drow"><span>${esc(fmtDate(x.date))}${x.with ? ' — avec ' + esc(x.with) : ' — seul(e)'}</span><button data-del="${esc(x.k)}">✕</button></div>`).join('') : '<p class="small">Pas encore enregistré.</p>';
+}
+async function addDrink(id){
+  const e = { id, date: $('d-date').value || new Date().toLocaleDateString('sv'), with: $('d-with').value.trim().slice(0, 100), k: Date.now().toString(36) };
+  try { await updateDoc(myRef(), { drinks: arrayUnion(e) }); drinks.push(e); $('d-with').value = ''; drinksList(id); }
+  catch (err) { alert('Impossible d\'enregistrer : ' + err.message); }
+}
+async function delDrink(k){
+  const e = drinks.find(x => x.k === k); if (!e) return;
+  try { await updateDoc(myRef(), { drinks: arrayRemove(e) }); drinks = drinks.filter(x => x.k !== k); drinksList(e.id); if (!$('journal').classList.contains('hidden')) journalView(); }
+  catch (err) { alert('Erreur : ' + err.message); }
+}
+function journalView(){
+  const l = [...drinks].filter(x => BY_ID[x.id]).sort((a, b) => b.date.localeCompare(a.date));
+  $('journal').innerHTML = l.length ? l.map(x => `<div class="row" data-id="${esc(x.id)}"><img src="${esc(BY_ID[x.id].image)}"><div class="grow"><b>${esc(BY_ID[x.id].name)}</b><div class="small">${esc(fmtDate(x.date))}${x.with ? ' — avec ' + esc(x.with) : ' — seul(e)'}</div></div><button data-del="${esc(x.k)}">✕</button></div>`).join('')
+    : '<p class="small">Rien pour l\'instant. Ouvre une recette et note quand tu l\'as bu.</p>';
+}
+$('journal').onclick = e => {
+  if (e.target.dataset.del){ delDrink(e.target.dataset.del); return; }
+  const r = e.target.closest('.grow'); if (r) openRecipe(r.parentElement.dataset.id);
+};
+$('recipe').onclick = e => {
+  if (e.target.id === 'd-add'){ addDrink(e.target.dataset.id); return; }
+  if (e.target.dataset.del){ delDrink(e.target.dataset.del); return; }
+  if (e.target.id === 'recipe' || e.target.closest('.x')) $('recipe').classList.add('hidden');
+};
 init();
 </script></body></html>
