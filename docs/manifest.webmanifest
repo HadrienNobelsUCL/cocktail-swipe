@@ -1,6 +1,6 @@
 {
-  "name": "Cocktail Swipe",
-  "short_name": "Cocktails",
+  "name": "Drinkz",
+  "short_name": "Drinkz",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
