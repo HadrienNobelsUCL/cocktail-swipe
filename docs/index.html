@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="fr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Cocktail Swipe</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -42,25 +42,37 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 #match img{width:220px;height:220px;object-fit:cover;border-radius:50%;border:6px solid #fff;margin:16px 0}
 @keyframes pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
 #match.hidden{display:none}
+#recipe{position:fixed;inset:0;background:#000000b3;z-index:20;display:flex;align-items:center;justify-content:center;padding:12px}
+#recipe.hidden{display:none}
+#recipe .box{background:#2a1a45;border-radius:20px;max-width:480px;width:100%;max-height:92vh;overflow:auto;position:relative}
+#recipe .box>img{width:100%;height:240px;object-fit:cover}
+#recipe .body{padding:14px 18px 20px}
+#recipe h2{margin:0 0 4px}
+#recipe ul{padding-left:0;list-style:none;margin:10px 0}
+#recipe li{display:flex;gap:10px;padding:5px 0;border-bottom:1px solid #ffffff22}
+#recipe li b{min-width:90px;color:#ff9db0}
+#recipe .x{position:absolute;top:10px;right:10px;background:#0009;color:#fff;border:0;border-radius:50%;width:36px;height:36px;font-size:18px;cursor:pointer}
+.row .grow{cursor:pointer}
 </style></head><body>
 <header><b>🍸 Cocktail Swipe</b><span id="who" class="small"></span></header>
 
 <div id="match" class="hidden"></div>
+<div id="recipe" class="hidden"></div>
 
 <main id="login">
-  <h2>Who are you?</h2>
-  <p class="small">Type your first name (same name = same account, no password).</p>
-  <input id="name" placeholder="Your name"> <button class="chip on" id="go">Go</button>
+  <h2>Qui es-tu ?</h2>
+  <p class="small">Tape ton prénom (même prénom = même compte, pas de mot de passe).</p>
+  <input id="name" placeholder="Ton prénom"> <button class="chip on" id="go">Valider</button>
   <div id="known" class="chips"></div>
   <p id="err" class="small"></p>
 </main>
 
 <div id="app" class="hidden">
 <nav>
-  <button id="t-swipe" class="on">Swipe</button>
-  <button id="t-mine">My list</button>
-  <button id="t-friends">Friends</button>
-  <button id="logout" style="margin-left:auto">Logout</button>
+  <button id="t-swipe" class="on">Swiper</button>
+  <button id="t-mine">Ma liste</button>
+  <button id="t-friends">Amis</button>
+  <button id="logout" style="margin-left:auto">Déconnexion</button>
 </nav>
 
 <main id="swipe">
@@ -74,8 +86,8 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 
 <main id="mine" class="hidden">
   <div class="chips">
-    <button class="chip on" id="m-likes">Liked</button>
-    <button class="chip" id="m-dislikes">Disliked</button>
+    <button class="chip on" id="m-likes">Aimés</button>
+    <button class="chip" id="m-dislikes">Refusés</button>
   </div>
   <div id="mine-list"></div>
 </main>
@@ -108,7 +120,7 @@ async function init(){
   try {
     const snap = await getDocs(collection(db, 'users'));
     $('known').innerHTML = snap.docs.map(d => `<button class="chip" data-u="${esc(d.data().name || d.id)}">${esc(d.data().name || d.id)}</button>`).join('');
-  } catch (e) { $('err').textContent = 'Cannot reach the database: ' + e.message; }
+  } catch (e) { $('err').textContent = 'Base de données injoignable : ' + e.message; }
   if (user) start();
 }
 $('known').onclick = e => { const u = e.target.dataset.u; if (u){ $('name').value = u; login(); } };
@@ -123,7 +135,7 @@ async function login(){
     if (!s.exists()) await setDoc(ref, { name: n, likes: [], dislikes: [] });
     user = s.exists() ? (s.data().name || n) : n;
     localStorage.setItem('cs_user', user); start();
-  } catch (e) { $('err').textContent = 'Error: ' + e.message; }
+  } catch (e) { $('err').textContent = 'Erreur : ' + e.message; }
 }
 $('logout').onclick = () => { localStorage.removeItem('cs_user'); location.reload(); };
 
@@ -161,16 +173,16 @@ async function vote(id, v){
   return snap.docs.filter(d => d.id !== uid(user)).map(d => d.data().name || d.id).sort();
 }
 function showMatch(c, friends){
-  const names = friends.length === 1 ? friends[0] : friends.slice(0,-1).join(', ') + ' and ' + friends[friends.length-1];
-  $('match').innerHTML = `<h1>It's a match!</h1><div style="font-size:20px">You and <b>${esc(names)}</b> both like</div>
-    <img src="${esc(c.image)}"><h2 style="margin:0">${esc(c.name)}</h2><p class="small">Tap to continue</p>`;
+  const names = friends.length === 1 ? friends[0] : friends.slice(0,-1).join(', ') + ' et ' + friends[friends.length-1];
+  $('match').innerHTML = `<h1>C'est un match !</h1><div style="font-size:20px">Toi et <b>${esc(names)}</b> aimez tous les deux</div>
+    <img src="${esc(c.image)}"><h2 style="margin:0">${esc(c.name)}</h2><p class="small">Touche pour continuer</p>`;
   $('match').classList.remove('hidden');
 }
 $('match').onclick = closeMatch;
 function closeMatch(){ $('match').classList.add('hidden'); }
 async function voteAndMatch(c, v){
   try { const m = await vote(c.id, v); if (m.length) showMatch(c, m); }
-  catch (e) { alert('Could not save: ' + e.message); }
+  catch (e) { alert('Impossible d\'enregistrer : ' + e.message); }
 }
 
 // ---------- swipe ----------
@@ -179,18 +191,18 @@ function fill(){
   while (queue.length < 3 && unseen.length){
     queue.push(unseen.splice(Math.floor(Math.random() * unseen.length), 1)[0]);
   }
-  $('remaining').textContent = (unseen.length + queue.length) + ' cocktails left to judge';
+  $('remaining').textContent = (unseen.length + queue.length) + ' cocktails restants à juger';
   render();
 }
 function cardHTML(c){
   const ing = c.ingredients.map(i => `<li>${esc(i.measure ? i.measure + ' ' : '')}${esc(i.ingredient)}</li>`).join('');
   return `<img src="${esc(c.image)}" draggable="false"><div class="info"><h2>${esc(c.name)}</h2>
   <div class="small">${esc(c.base_alcohol)}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}</div><ul>${ing}</ul></div>
-  <div class="badge l">LIKE</div><div class="badge d">NOPE</div>`;
+  <div class="badge l">J'AIME</div><div class="badge d">BOF</div>`;
 }
 function render(){
   const st = $('stack'); st.innerHTML = '';
-  if (!queue.length){ st.innerHTML = '<p style="text-align:center;margin-top:80px">🎉 You have judged every cocktail! Change your mind in "My list".</p>'; return; }
+  if (!queue.length){ st.innerHTML = '<p style="text-align:center;margin-top:80px">🎉 Tu as jugé tous les cocktails ! Tu peux changer d\'avis dans « Ma liste ».</p>'; return; }
   const c = queue[0], el = document.createElement('div');
   el.className = 'card'; el.innerHTML = cardHTML(c); st.appendChild(el);
   let sx = null, dx = 0;
@@ -225,7 +237,7 @@ document.addEventListener('keydown', e => {
 
 // ---------- lists ----------
 function rowHTML(c, actions){
-  return `<div class="row"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
+  return `<div class="row" data-id="${c.id}"><img src="${esc(c.image)}"><div class="grow"><b>${esc(c.name)}</b><div class="small">${esc(c.ingredients.map(i=>i.ingredient).join(', '))}</div></div>${actions || ''}</div>`;
 }
 function groupByBase(list, actionsFn){
   const g = {}; list.forEach(c => (g[c.base_alcohol] = g[c.base_alcohol] || []).push(c));
@@ -235,14 +247,15 @@ function groupByBase(list, actionsFn){
 function mineView(m){
   mineMode = m; $('m-likes').classList.toggle('on', m==='likes'); $('m-dislikes').classList.toggle('on', m==='dislikes');
   const list = [...(m==='likes' ? likes : dislikes)].map(i => BY_ID[i]).filter(Boolean);
-  if (!list.length){ $('mine-list').innerHTML = '<p class="small">Nothing here yet.</p>'; return; }
-  const other = m==='likes' ? 'dislike' : 'like', label = m==='likes' ? '✕ Dislike' : '♥ Like';
+  if (!list.length){ $('mine-list').innerHTML = '<p class="small">Rien ici pour l&#39;instant.</p>'; return; }
+  const other = m==='likes' ? 'dislike' : 'like', label = m==='likes' ? '✕ Refuser' : '♥ Aimer';
   $('mine-list').innerHTML = groupByBase(list, c =>
-    `<button data-id="${c.id}" data-v="${other}">${label}</button><button data-id="${c.id}" data-v="none" title="Put back in the swipe pool">↺</button>`);
+    `<button data-id="${c.id}" data-v="${other}">${label}</button><button data-id="${c.id}" data-v="none" title="Remettre dans les cocktails à swiper">↺</button>`);
 }
 $('m-likes').onclick = () => mineView('likes');
 $('m-dislikes').onclick = () => mineView('dislikes');
 $('mine-list').onclick = async e => {
+  if (e.target.closest('.grow')){ openRecipe(e.target.closest('.row').dataset.id); return; }
   const id = e.target.dataset.id; if (!id) return;
   await voteAndMatch(BY_ID[id], e.target.dataset.v);
   mineView(mineMode);
@@ -253,7 +266,7 @@ async function loadFriends(){
   const snap = await getDocs(collection(db, 'users'));
   const friends = snap.docs.filter(d => d.id !== uid(user));
   $('friend').innerHTML = friends.map(d => `<option value="${esc(d.id)}">${esc(d.data().name || d.id)}</option>`).join('');
-  if (!friends.length){ $('common').innerHTML = '<p class="small">No friends have joined yet.</p>'; return; }
+  if (!friends.length){ $('common').innerHTML = '<p class="small">Aucun ami n&#39;a encore rejoint.</p>'; return; }
   loadCommon();
 }
 async function loadCommon(){
@@ -261,8 +274,23 @@ async function loadCommon(){
   const s = await getDoc(doc(db, 'users', f));
   const theirs = new Set((s.data() || {}).likes || []);
   const list = [...likes].filter(i => theirs.has(i)).map(i => BY_ID[i]).filter(Boolean);
-  $('common').innerHTML = `<p>${list.length} cocktails liked by both you and ${esc($('friend').selectedOptions[0].text)}</p>` + groupByBase(list);
+  $('common').innerHTML = `<p>${list.length} cocktails aimés par toi et ${esc($('friend').selectedOptions[0].text)}</p>` + groupByBase(list);
 }
 $('friend').onchange = loadCommon;
+$('common').onclick = e => { const r = e.target.closest('.row'); if (r) openRecipe(r.dataset.id); };
+
+// ---------- recipe ----------
+function openRecipe(id){
+  const c = BY_ID[id]; if (!c) return;
+  const ing = c.ingredients.map(i => `<li><b>${esc(i.measure || '—')}</b><span>${esc(i.ingredient)}</span></li>`).join('');
+  $('recipe').innerHTML = `<div class="box"><button class="x">✕</button><img src="${esc(c.image)}">
+    <div class="body"><h2>${esc(c.name)}</h2>
+    <div class="small">${esc(c.base_alcohol)}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}${c.glass ? ' · ' + esc(c.glass) : ''}</div>
+    <h3>Ingrédients</h3><ul>${ing}</ul>
+    <h3>Préparation</h3><p>${esc(c.instructions || '')}</p>
+    ${c.instructions_lang === 'en' ? '<p class="small">(Préparation non traduite)</p>' : ''}</div></div>`;
+  $('recipe').classList.remove('hidden');
+}
+$('recipe').onclick = e => { if (e.target.id === 'recipe' || e.target.closest('.x')) $('recipe').classList.add('hidden'); };
 init();
 </script></body></html>
