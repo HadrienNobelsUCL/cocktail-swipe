@@ -25,7 +25,7 @@ input,select{padding:10px;border-radius:8px;border:0;font-size:16px}
 .card .info{padding:12px 16px;overflow:auto}
 .card h2{margin:0 0 6px}
 .card ul{margin:0;padding-left:18px}
-.badge{position:absolute;top:20px;padding:6px 14px;border:4px solid;border-radius:8px;font-size:28px;font-weight:bold;opacity:0}
+.badge{position:absolute;top:20px;padding:6px 12px;border:4px solid;border-radius:8px;font-size:20px;white-space:nowrap;background:#000000a0;font-weight:bold;opacity:0}
 .badge.l{left:20px;color:#4ade80;transform:rotate(-12deg)}
 .badge.d{right:20px;color:#ff4d6d;transform:rotate(12deg)}
 .btns{display:flex;justify-content:center;gap:40px;margin-top:16px}
@@ -100,7 +100,7 @@ h3{margin:16px 0 4px;color:#fff;text-shadow:0 1px 3px #0006}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { initializeFirestore, doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where,
+import { initializeFirestore, doc, getDoc, setDoc, updateDoc, getDocs, collection, query, where, onSnapshot,
          arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
 
@@ -147,6 +147,7 @@ async function loadMe(){
 }
 async function start(){
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').textContent = user;
+  watchMatches();
   tab('swipe');
 }
 async function tab(t){
@@ -170,16 +171,50 @@ async function vote(id, v){
   await updateDoc(myRef(), upd);
   if (v !== 'like') return [];
   const snap = await getDocs(query(collection(db, 'users'), where('likes', 'array-contains', id)));
-  return snap.docs.filter(d => d.id !== uid(user)).map(d => d.data().name || d.id).sort();
+  const others = snap.docs.filter(d => d.id !== uid(user));
+  // tell the others (they see it live, or when they next open the app)
+  await Promise.allSettled(others.map(d => updateDoc(d.ref, { notifs: arrayUnion(id + '|' + user) })));
+  return others.map(d => d.data().name || d.id).sort();
 }
-function showMatch(c, friends){
-  const names = friends.length === 1 ? friends[0] : friends.slice(0,-1).join(', ') + ' et ' + friends[friends.length-1];
+const matchQueue = []; let matchOpen = false;
+const queuedKeys = new Set();
+function showMatch(c, friends, keys = []){
+  matchQueue.push({ c, friends, keys });
+  if (!matchOpen) nextMatch();
+}
+function nextMatch(){
+  const m = matchQueue.shift();
+  if (!m){ matchOpen = false; $('match').classList.add('hidden'); return; }
+  matchOpen = true;
+  const f = m.friends;
+  const names = f.length === 1 ? f[0] : f.slice(0,-1).join(', ') + ' et ' + f[f.length-1];
   $('match').innerHTML = `<h1>C'est un match !</h1><div style="font-size:20px">Toi et <b>${esc(names)}</b> aimez tous les deux</div>
-    <img src="${esc(c.image)}"><h2 style="margin:0">${esc(c.name)}</h2><p class="small">Touche pour continuer</p>`;
+    <img src="${esc(m.c.image)}"><h2 style="margin:0">${esc(m.c.name)}</h2><p class="small">Touche pour continuer${matchQueue.length ? ' (' + matchQueue.length + ' autre(s) match)' : ''}</p>`;
   $('match').classList.remove('hidden');
+  current = m;
 }
+let current = null;
 $('match').onclick = closeMatch;
-function closeMatch(){ $('match').classList.add('hidden'); }
+function closeMatch(){
+  if (current && current.keys.length) {
+    current.keys.forEach(k => queuedKeys.delete(k));
+    updateDoc(myRef(), { notifs: arrayRemove(...current.keys) }).catch(() => {});
+  }
+  current = null;
+  nextMatch();
+}
+function watchMatches(){
+  onSnapshot(myRef(), snap => {
+    const n = ((snap.data() || {}).notifs || []).filter(k => !queuedKeys.has(k));
+    const byId = {};
+    n.forEach(k => { const i = k.indexOf('|'); (byId[k.slice(0, i)] = byId[k.slice(0, i)] || []).push({ k, name: k.slice(i + 1) }); });
+    Object.entries(byId).forEach(([id, arr]) => {
+      if (!BY_ID[id]) return;
+      arr.forEach(x => queuedKeys.add(x.k));
+      showMatch(BY_ID[id], arr.map(x => x.name).sort(), arr.map(x => x.k));
+    });
+  });
+}
 async function voteAndMatch(c, v){
   try { const m = await vote(c.id, v); if (m.length) showMatch(c, m); }
   catch (e) { alert('Impossible d\'enregistrer : ' + e.message); }
@@ -198,7 +233,7 @@ function cardHTML(c){
   const ing = c.ingredients.map(i => `<li>${esc(i.measure ? i.measure + ' ' : '')}${esc(i.ingredient)}</li>`).join('');
   return `<img src="${esc(c.image)}" draggable="false"><div class="info"><h2>${esc(c.name)}</h2>
   <div class="small">${esc(c.base_alcohol)}${c.difficulty ? ' · ' + esc(c.difficulty) : ''}</div><ul>${ing}</ul></div>
-  <div class="badge l">J'AIME</div><div class="badge d">BOF</div>`;
+  <div class="badge l">Fuck Yeahhhh</div><div class="badge d">Fuck Naaaah</div>`;
 }
 function render(){
   const st = $('stack'); st.innerHTML = '';
@@ -223,15 +258,22 @@ function render(){
 function swipeBtn(v){ const el = document.querySelector('.card'); if (el) decide(v, el); }
 $('b-yes').onclick = () => swipeBtn('like');
 $('b-no').onclick = () => swipeBtn('dislike');
+let deciding = false;
 function decide(v, el){
+  if (deciding) return; deciding = true;
   const c = queue.shift();
-  el.style.transition = 'transform .25s, opacity .25s';
-  el.style.transform = `translateX(${v==='like'?600:-600}px) rotate(${v==='like'?30:-30}deg)`; el.style.opacity = 0;
+  // show the stamp (also when using the buttons), then fly away
+  el.style.transition = 'none';
+  el.querySelector(v === 'like' ? '.badge.l' : '.badge.d').style.opacity = 1;
   voteAndMatch(c, v);
-  setTimeout(fill, 220);
+  setTimeout(() => {
+    el.style.transition = 'transform .25s, opacity .25s';
+    el.style.transform = `translateX(${v==='like'?600:-600}px) rotate(${v==='like'?30:-30}deg)`; el.style.opacity = 0;
+  }, 350);
+  setTimeout(() => { deciding = false; fill(); }, 600);
 }
 document.addEventListener('keydown', e => {
-  if (!$('match').classList.contains('hidden')){ closeMatch(); return; }
+  if (matchOpen){ closeMatch(); return; }
   if (!$('swipe').classList.contains('hidden')){ if (e.key==='ArrowRight') swipeBtn('like'); if (e.key==='ArrowLeft') swipeBtn('dislike'); }
 });
 
