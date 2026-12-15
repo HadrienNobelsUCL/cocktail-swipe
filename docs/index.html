@@ -151,7 +151,7 @@ const myRef = () => doc(db, 'users', uid(user));
 async function loadMe(){
   const s = await getDoc(myRef());
   const d = s.exists() ? s.data() : { likes: [], dislikes: [] };
-  likes = new Set(d.likes || []); dislikes = new Set(d.dislikes || []); drinks = d.drinks || [];
+  likes = new Set(d.likes || []); dislikes = new Set(d.dislikes || []); drinks = d.drinks || []; myRev = d.reviews || {};
 }
 async function start(){
   $('login').classList.add('hidden'); $('app').classList.remove('hidden'); $('who').textContent = user;
@@ -363,10 +363,34 @@ function openRecipe(id){
     ${c.instructions_lang === 'en' ? '<p class="small">(Préparation non traduite)</p>' : ''}
     <h3>🥂 Je l'ai bu</h3><div id="my-drinks"></div>
     <div class="small">Avec qui ?</div><div id="d-chips" class="chips"></div><div class="dform"><input type="date" id="d-date">
-    <button class="chip on" id="d-add" data-id="${esc(c.id)}">Ajouter</button></div></div></div>`;
+    <button class="chip on" id="d-add" data-id="${esc(c.id)}">Ajouter</button></div>
+    <h3>⭐ Avis</h3><div id="reviews"><p class="small">Chargement…</p></div></div></div>`;
   $('d-date').value = new Date().toLocaleDateString('sv');
-  drinksList(c.id); dSel = new Set(); dChips();
+  drinksList(c.id); dSel = new Set(); dChips(); loadReviews(c.id);
   $('recipe').classList.remove('hidden');
+}
+let myRev = {};
+const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+async function loadReviews(id){
+  let docs = [];
+  try { docs = (await getDocs(collection(db, 'users'))).docs; } catch (e) {}
+  const el = $('reviews'); if (!el || $('recipe').classList.contains('hidden') && false) return;
+  const mine = (myRev[id]) || {}, drank = drunkSet().has(id);
+  const others = docs.filter(d => d.id !== uid(user)).map(d => ({ n: d.data().name || d.id, r: (d.data().reviews || {})[id] })).filter(x => x.r && (x.r.s || x.r.c));
+  const avg = [mine, ...others.map(o => o.r)].filter(r => r.s);
+  let h = avg.length ? `<p><b>${(avg.reduce((a, r) => a + r.s, 0) / avg.length).toFixed(1)}/5</b> <span class="small">(${avg.length} avis)</span></p>` : '';
+  h += drank ? `<div class="small">Ton avis</div><div class="chips" id="r-stars">${[1,2,3,4,5].map(n => `<button class="chip${(mine.s || 0) >= n ? ' on' : ''}" data-s="${n}">★</button>`).join('')}</div>
+    <div class="dform"><input id="r-text" maxlength="500" placeholder="Ton commentaire" value="${esc(mine.c || '')}"><button class="chip on" id="r-save" data-id="${esc(id)}">Enregistrer</button></div>`
+    : '<p class="small">Bois ce cocktail (ajoute-le plus haut) pour donner ton avis.</p>';
+  if (!drank && (mine.s || mine.c)) h += `<div class="drow"><span><b>Toi</b> ${stars(mine.s || 0)} ${esc(mine.c || '')}</span></div>`;
+  h += others.map(o => `<div class="drow"><span><b>${esc(o.n)}</b> ${o.r.s ? stars(o.r.s) : ''} ${esc(o.r.c || '')}</span></div>`).join('');
+  el.innerHTML = h; el.dataset.s = mine.s || 0;
+}
+async function saveReview(id){
+  const s = +$('reviews').dataset.s || 0, c = $('r-text').value.trim().slice(0, 500);
+  const next = { ...myRev }; if (s || c) next[id] = { s, c }; else delete next[id];
+  try { await updateDoc(myRef(), { reviews: next }); myRev = next; loadReviews(id); }
+  catch (err) { alert('Impossible d\'enregistrer : ' + err.message); }
 }
 let dSel = new Set(), USERS = [];
 async function dChips(){
@@ -409,6 +433,9 @@ $('journal').onclick = e => {
 };
 $('recipe').onclick = e => {
   if (e.target.dataset.u){ const u = e.target.dataset.u; dSel.has(u) ? dSel.delete(u) : dSel.add(u); dChips(); return; }
+  if (e.target.dataset.s){ const n = +e.target.dataset.s, cur = +$('reviews').dataset.s; $('reviews').dataset.s = cur === n ? 0 : n;
+    document.querySelectorAll('#r-stars .chip').forEach(b => b.classList.toggle('on', +b.dataset.s <= +$('reviews').dataset.s)); return; }
+  if (e.target.id === 'r-save'){ saveReview(e.target.dataset.id); return; }
   if (e.target.id === 'd-add'){ addDrink(e.target.dataset.id); return; }
   if (e.target.dataset.del){ delDrink(e.target.dataset.del); return; }
   if (e.target.id === 'recipe' || e.target.closest('.x')) $('recipe').classList.add('hidden');
